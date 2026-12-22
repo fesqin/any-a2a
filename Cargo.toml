@@ -1,0 +1,16 @@
+[package]
+name = "any-a2a"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Rust repository template with a justfile, linting, security scanning, and GitHub Actions CI"
+license = "AGPL-3.0-only"
+repository = "https://github.com/fesqin/any-a2a"
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+strip = true

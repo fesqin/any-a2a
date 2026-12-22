@@ -1,0 +1,141 @@
+name: Architecture Pages
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  MERMAID_VERSION: 13.0.0
+  PUPPETEER_CORE_VERSION: 26.3.0
+
+jobs:
+  deploy:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.15.1"
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Render static architecture site
+        run: |
+          set -euo pipefail
+          npm_root="$RUNNER_TEMP/mermaid-render"
+          npm install --prefix "$npm_root" --no-audit --no-fund --no-save \
+            "mermaid@${MERMAID_VERSION}" "puppeteer-core@${PUPPETEER_CORE_VERSION}"
+          export NODE_MODULES="$npm_root/node_modules"
+          export CHROME_PATH="${CHROME_PATH:-$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || command -v chromium-browser)}"
+          node <<'NODE'
+          const fs = require('fs');
+          const path = require('path');
+          const puppeteer = require(path.join(process.env.NODE_MODULES, 'puppeteer-core'));
+
+          const archDir = 'docs/architecture';
+          const files = fs.readdirSync(archDir).filter((name) => name.endsWith('.md'));
+          const items = files.map((file) => {
+            const markdown = fs.readFileSync(path.join(archDir, file), 'utf8');
+            const title = (markdown.match(/^#\s+(.+)$/m) || [file])[1].trim();
+            const levelMatch = title.match(/^C4 Level (\d+)/i);
+            const level = levelMatch ? Number(levelMatch[1]) : Number.MAX_SAFE_INTEGER;
+            const blocks = [...markdown.matchAll(/```mermaid\r?\n([\s\S]*?)```/g)]
+              .map((match) => match[1].trim())
+              .filter(Boolean);
+            return { id: path.basename(file, '.md'), file, title, level, blocks };
+          }).filter((item) => item.blocks.length).sort((a, b) => a.level - b.level || a.file.localeCompare(b.file));
+
+          if (!items.length) throw new Error('no mermaid diagrams found in docs/architecture');
+
+          (async () => {
+            const browser = await puppeteer.launch({
+              executablePath: process.env.CHROME_PATH,
+              headless: true,
+              args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage'],
+            });
+            try {
+              const page = await browser.newPage();
+              await page.setContent('<!doctype html><html><head></head><body></body></html>');
+              await page.addScriptTag({ path: path.join(process.env.NODE_MODULES, 'mermaid', 'dist', 'mermaid.min.js') });
+              await page.evaluate(() => {
+                mermaid.initialize({ startOnLoad: false, securityLevel: 'strict', theme: 'neutral' });
+              });
+              let sequence = 0;
+              for (const item of items) {
+                item.svgs = [];
+                for (const code of item.blocks) {
+                  const id = `diagram-${++sequence}`;
+                  const svg = await page.evaluate(async ({ code, id }) => (await mermaid.render(id, code)).svg, { code, id });
+                  item.svgs.push(svg);
+                }
+              }
+            } finally {
+              await browser.close();
+            }
+
+            const escapeHtml = (value) => value.replace(/[&<>"']/g, (char) => ({
+              '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+            }[char]));
+            const nav = items.map((item) => `<a href="#${escapeHtml(item.id)}">${escapeHtml(item.title)}</a>`).join('');
+            const sections = items.map((item) => `<section id="${escapeHtml(item.id)}">
+          <h2>${escapeHtml(item.title)}</h2>
+          ${item.svgs.map((svg) => `<div class="diagram">${svg}</div>`).join('\n')}
+          </section>`).join('\n');
+            const html = `<!doctype html>
+          <html lang="en">
+          <head>
+          <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <meta name="color-scheme" content="light">
+          <title>Architecture Diagrams</title>
+          <style>
+          :root { font-family: system-ui, sans-serif; line-height: 1.5; }
+          body { margin: 0; background: #fff; color: #111; }
+          main { max-width: 1100px; margin: 0 auto; padding: 2rem 1rem 4rem; }
+          nav { display: flex; flex-wrap: wrap; gap: 0.75rem 1.25rem; margin: 1.5rem 0 2rem; }
+          section { margin: 3rem 0; }
+          .diagram { overflow-x: auto; padding: 1rem; border: 1px solid #d0d7de; border-radius: 0.5rem; background: #fff; }
+          .diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+          </style>
+          </head>
+          <body>
+          <main>
+          <h1>Architecture Diagrams</h1>
+          <nav>${nav}</nav>
+          ${sections}
+          </main>
+          </body>
+          </html>
+          `;
+            fs.mkdirSync('_site', { recursive: true });
+            fs.writeFileSync('_site/index.html', html);
+            console.log(`rendered ${items.reduce((sum, item) => sum + item.svgs.length, 0)} diagrams into _site/index.html`);
+          })().catch((error) => {
+            console.error(error);
+            process.exit(1);
+          });
+          NODE
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

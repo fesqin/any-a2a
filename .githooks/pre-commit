@@ -1,0 +1,11 @@
+#!/bin/sh
+
+set -eu
+
+just_bin="${JUST:-just}"
+if ! command -v "$just_bin" >/dev/null 2>&1; then
+  echo "error: just is required; install just >= 1.60.0 or set JUST to its path" >&2
+  exit 1
+fi
+
+exec "$just_bin" pre-commit

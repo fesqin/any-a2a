@@ -1,0 +1,6 @@
+services:
+  dummy:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: any-a2a:dummy
