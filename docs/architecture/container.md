@@ -16,13 +16,12 @@ C4Container
         Container(adapters, "src/adapters", "Adapter modules", "Subprocess and HTTP backends behind the Agent trait")
         Container(store, "src/task_store.rs", "In-memory store", "Keeps the 1000 newest finished tasks")
         Container(justfile, "justfile", "just", "Build, test, lint, coverage, vuln, pre-commit")
-        Container(dockerfile, "Dockerfile", "Container image", "Multi-stage build, distroless non-root runtime")
         Container(pagesworkflow, ".github/workflows/pages.yaml", "GitHub Actions", "Renders C4 Mermaid sources to GitHub Pages")
     }
 
     System_Ext(agent_cli, "Agent CLIs", "claude, codex, agy, pi, omp, openclaw, dsh")
     System_Ext(http_service, "HTTP services", "n8n, Ollama")
-    System_Ext(actions, "GitHub Actions", "CI: lint, test, coverage, vuln, dockerlint, cross builds")
+    System_Ext(actions, "GitHub Actions", "CI: lint, test, coverage, vuln, cross builds")
 
     Rel(operator, cmd, "Runs")
     Rel(operator, justfile, "Runs recipes")
@@ -36,7 +35,6 @@ C4Container
     Rel(justfile, cmd, "Builds and tests")
     Rel(actions, justfile, "Runs just recipes")
     Rel(pagesworkflow, pagesworkflow, "Deploys rendered site")
-    Rel(dockerfile, cmd, "Packages the binary")
 ```
 
 ## Notes

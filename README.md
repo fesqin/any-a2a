@@ -7,7 +7,7 @@ Expose local coding agents and HTTP services as [A2A 1.0](https://a2a-protocol.o
 - Rust 1.100.1 or newer, pinned in `.rust-toolchain.toml`
 - `just` 1.60.0 or newer (for the development recipes)
 
-Dev tools (`cargo-audit` v0.23.0, `cargo-llvm-cov` v0.9.4, `hadolint` v2.17.0) are installed under `bin/` on demand and all together by `just tools`. Every version is pinned in the `justfile`. `bin/` is git-ignored, so no global install is required.
+Dev tools (`cargo-audit` v0.23.0, `cargo-llvm-cov` v0.9.4) are installed under `bin/` on demand and all together by `just tools`. Every version is pinned in the `justfile`. `bin/` is git-ignored, so no global install is required.
 
 ## Install and build
 
@@ -41,15 +41,6 @@ cargo build --release --locked --bin any-a2a
 ```
 
 `any-a2a` uses `rustls` with bundled roots, so no system TLS library is needed. Process-group handling uses POSIX process groups, which Termux supports.
-
-### Docker
-
-```sh
-docker build -t any-a2a .
-docker compose up
-```
-
-The image is a multi-stage build ending in a distroless non-root runtime.
 
 ## Quick start
 
@@ -207,17 +198,16 @@ docs/configuration.md  configuration reference and complete example
 | `just test` | Run unit, integration, and doc tests |
 | `just coverage` | Generate a code coverage report |
 | `just coverage-check` | Enforce the coverage floor (`COVERAGE_MIN`, default 80) |
-| `just tools` | Install pinned `cargo-audit`, `cargo-llvm-cov`, and `hadolint` into `bin/` |
+| `just tools` | Install pinned `cargo-audit` and `cargo-llvm-cov` into `bin/` |
 | `just lint` | Check `justfile` formatting, `cargo fmt --check`, and Clippy (warnings denied) |
 | `just lint-fix` | Apply formatting and Clippy autofixes |
 | `just vuln` | `cargo audit` |
-| `just dockerlint` | Lint `Dockerfile` with hadolint |
-| `just pre-commit` | Lint, test, coverage floor, and `dockerlint`; what the git hook runs |
+| `just pre-commit` | Lint, test, and coverage floor; what the git hook runs |
 | `just clean` | Remove `bin/` and coverage output |
 
 ## CI
 
-- `.github/workflows/ci.yaml` — lint, Dockerfile lint, test matrix (Ubuntu, macOS, Windows with coverage floor on Linux), vulnerability check, and cross-compile checks for `aarch64-unknown-linux-musl` and `armv7-unknown-linux-gnueabihf`.
+- `.github/workflows/ci.yaml` — lint, test matrix (Ubuntu, macOS, Windows with coverage floor on Linux), vulnerability check, and cross-compile checks for `aarch64-unknown-linux-musl` and `armv7-unknown-linux-gnueabihf`.
 - `.github/workflows/codeql.yaml` — CodeQL for Rust.
 - `.github/workflows/pages.yaml` — renders `docs/architecture/*.md` Mermaid diagrams to GitHub Pages.
 - `.github/workflows/dependabot-automerge.yaml` — auto-merges Dependabot pull requests after required checks.

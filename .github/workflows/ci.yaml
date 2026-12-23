@@ -38,19 +38,6 @@ jobs:
       - name: Lint
         run: just lint
 
-  dockerlint:
-    name: Dockerfile Lint
-    runs-on: ubuntu-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: hadolint
-        uses: hadolint/hadolint-action@v3.5.0
-        with:
-          dockerfile: Dockerfile
-          config: .hadolint.yaml
-
   test:
     name: Test
     runs-on: ${{ matrix.os }}

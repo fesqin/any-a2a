@@ -19,8 +19,5 @@ fn main() {
         .current_dir(root)
         .status();
 
-    // Best-effort: containers and cross-compilation images may have a .git
-    // directory without a writable local config. Warnings are denied by
-    // [build] warnings = "deny", so do not emit one here.
     let _ = status;
 }

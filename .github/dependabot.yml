@@ -1,17 +1,5 @@
 version: 2
 updates:
-  - package-ecosystem: docker
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "04:00"
-    open-pull-requests-limit: 1
-    rebase-strategy: auto
-    groups:
-      infra:
-        patterns: ["*"]
-
   - package-ecosystem: github-actions
     directory: /
     schedule:
