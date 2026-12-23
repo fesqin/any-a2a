@@ -18,6 +18,19 @@ just build                               # also copies to bin/any-a2a
 
 No OpenSSL and no native-tls: HTTP and TLS use a pure-Rust stack (`rustls` with bundled `webpki-roots`; `ring` supplies the low-level crypto).
 
+### Prebuilt binaries
+
+Pushing a tag `vX.Y.Z` (matching `Cargo.toml` version) publishes `any-a2a-vX.Y.Z-<target>.tar.gz` archives and `SHA256SUMS` to GitHub Releases for:
+
+- `x86_64-unknown-linux-musl`
+- `aarch64-unknown-linux-musl`
+- `armv7-unknown-linux-gnueabihf`
+- `x86_64-apple-darwin`
+- `aarch64-apple-darwin`
+- `x86_64-pc-windows-msvc`
+
+Each archive contains the `any-a2a` binary at its root (`any-a2a.exe` on Windows). Verify downloads with `sha256sum -c SHA256SUMS`.
+
 ### Raspberry Pi (aarch64 / armv7, gnu or musl)
 
 ```sh
@@ -208,6 +221,7 @@ docs/configuration.md  configuration reference and complete example
 ## CI
 
 - `.github/workflows/ci.yaml` — lint, test matrix (Ubuntu, macOS, Windows with coverage floor on Linux), vulnerability check, and cross-compile checks for `aarch64-unknown-linux-musl` and `armv7-unknown-linux-gnueabihf`.
+- `.github/workflows/release.yml` — builds and publishes prebuilt binaries on `v*` tags.
 - `.github/workflows/codeql.yaml` — CodeQL for Rust.
 - `.github/workflows/pages.yaml` — renders `docs/architecture/*.md` Mermaid diagrams to GitHub Pages.
 - `.github/workflows/dependabot-automerge.yaml` — auto-merges Dependabot pull requests after required checks.
