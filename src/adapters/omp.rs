@@ -218,6 +218,17 @@ impl OmpAdapter {
                     Ok(frame) => match frame.get("type").and_then(Value::as_str) {
                         Some("ready") => return Ok(()),
                         Some("notice") => continue,
+                        Some("__failure__") => {
+                            let failure = rpc
+                                .failure()
+                                .await
+                                .map(|e| e.to_string())
+                                .unwrap_or_else(|| "omp process failed".to_owned());
+                            let stderr = rpc.stderr_tail().await;
+                            return Err(AgentError::protocol(format!(
+                                "omp's ready frame was not received (process failed: {failure}). {stderr}"
+                            )));
+                        }
                         Some(other) => {
                             return Err(AgentError::protocol(format!(
                                 "omp's first frame was {other:?}, not 'ready'"

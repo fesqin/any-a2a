@@ -40,7 +40,7 @@ fn omp_config(script: &str) -> AdapterConfig {
         executable: Some("sh".into()),
         args: vec!["-c".into(), script.into()],
         env: BTreeMap::new(),
-        timeout: Some(5.0),
+        timeout: Some(30.0),
         model: None,
         approval_mode: None,
         session_dir: None,
@@ -183,10 +183,27 @@ async fn omp_adapter_streams_text_and_invokes() {
 async fn omp_adapter_reports_missing_ready_and_cost_cap() {
     let dir = std::env::current_dir().unwrap();
     let silent = "sleep 5";
-    let agent = adapters::build_agent(&omp_config(silent), &dir, 5.0, &[]).unwrap();
+    let mut silent_config = omp_config(silent);
+    if let AdapterConfig::Omp {
+        startup_timeout, ..
+    } = &mut silent_config
+    {
+        *startup_timeout = 0.5;
+    }
+    let agent = adapters::build_agent(&silent_config, &dir, 30.0, &[]).unwrap();
     let err = agent.invoke(req("hi")).await.unwrap_err();
     assert!(
         err.message().contains("ready frame was not received"),
+        "{}",
+        err.message()
+    );
+
+    let failing = "echo boom >&2; exit 1";
+    let agent = adapters::build_agent(&omp_config(failing), &dir, 30.0, &[]).unwrap();
+    let err = agent.invoke(req("hi")).await.unwrap_err();
+    assert!(
+        err.message().contains("ready frame was not received")
+            && !err.message().contains("__failure__"),
         "{}",
         err.message()
     );
