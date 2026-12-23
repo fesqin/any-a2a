@@ -53,13 +53,20 @@ pub fn build(adapter: &AdapterConfig, timeout_seconds: f64) -> Result<Arc<dyn Ag
         return Err("n8n webhook_url must not be empty".to_owned());
     }
     let timeout_seconds = timeout.unwrap_or(timeout_seconds);
+    let request_timeout = Duration::from_secs_f64(timeout_seconds.max(0.001));
+    let connect_timeout = if request_timeout > Duration::from_millis(200) {
+        request_timeout - Duration::from_millis(100)
+    } else {
+        request_timeout / 2
+    };
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .connect_timeout(connect_timeout)
         .build()
         .map_err(|e| format!("cannot build HTTP client: {e}"))?;
     Ok(Arc::new(N8nAdapter {
         webhook_url: webhook_url.clone(),
-        timeout: Duration::from_secs_f64(timeout_seconds.max(0.001)),
+        timeout: request_timeout,
         headers: headers
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
@@ -238,9 +245,8 @@ impl N8nAdapter {
                     return decode_body(&body, &content_type, &req_id);
                 }
                 Err(err) => {
-                    let is_connect = err.is_connect() || is_connection_refused(&err);
-                    if is_connect || err.is_timeout() {
-                        if is_connect && attempt < self.max_retries {
+                    if err.is_connect() || err.is_timeout() {
+                        if err.is_connect() && attempt < self.max_retries {
                             self.sleep_backoff(attempt).await;
                             attempt += 1;
                             continue;
@@ -253,15 +259,14 @@ impl N8nAdapter {
                             attempt += 1;
                             continue;
                         }
-                        if is_connect {
+                        if err.is_connect() {
                             return Err(AgentError::internal(format!(
                                 "n8n upstream unavailable/timeout after retries (req_id={req_id}): {err}"
                             )));
                         }
                         return Err(AgentError::internal(format!(
-                            "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}{}",
-                            attempt + 1,
-                            diagnostics(&err)
+                            "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}",
+                            attempt + 1
                         )));
                     }
                     if self.retry_on_server_error && attempt < self.max_retries {
@@ -270,9 +275,8 @@ impl N8nAdapter {
                         continue;
                     }
                     return Err(AgentError::internal(format!(
-                        "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}{}",
-                        attempt + 1,
-                        diagnostics(&err)
+                        "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}",
+                        attempt + 1
                     )));
                 }
             }
@@ -405,36 +409,6 @@ fn raise_if_workflow_error(output: &Value) -> Result<(), AgentError> {
         )));
     }
     Ok(())
-}
-
-// TEMPORARY DIAGNOSTIC: removed once the Windows source chain is known.
-fn diagnostics(err: &reqwest::Error) -> String {
-    let mut out = format!(" [debug={err:?}]");
-    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
-    while let Some(current) = source {
-        out.push_str(&format!(" [source={current}]"));
-        source = current.source();
-    }
-    out
-}
-
-fn is_connection_refused(err: &reqwest::Error) -> bool {
-    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
-    while let Some(current) = source {
-        if let Some(io_err) = current.downcast_ref::<std::io::Error>() {
-            if io_err.kind() == std::io::ErrorKind::ConnectionRefused {
-                return true;
-            }
-            if let Some(code) = io_err.raw_os_error() {
-                // WSAECONNREFUSED on Windows, ECONNREFUSED on Unix.
-                if matches!(code, 10061 | 111) {
-                    return true;
-                }
-            }
-        }
-        source = current.source();
-    }
-    false
 }
 
 fn decode_body(body: &[u8], content_type: &str, req_id: &str) -> Result<Value, AgentError> {
@@ -588,7 +562,10 @@ mod tests {
             file_field: "files".into(),
             image_field: "images".into(),
             encode_files_base64: true,
-            client: reqwest::Client::new(),
+            client: reqwest::Client::builder()
+                .connect_timeout(Duration::from_millis(900))
+                .build()
+                .unwrap(),
         }
     }
 
