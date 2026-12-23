@@ -18,7 +18,7 @@ path = "src/main.rs"
 [dependencies]
 a2a-protocol-server = { version = "0.16.0", default-features = false, features = ["tracing", "tls-rustls"] }
 a2a-protocol-types = "0.16.0"
-base64 = "0.22"
+base64 = "0.23"
 bytes = "1"
 clap = { version = "4", features = ["derive", "env"] }
 command-group = { version = "5", features = ["with-tokio"] }
@@ -28,11 +28,11 @@ hyper = { version = "1", features = ["server", "http1", "http2"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots", "json", "stream", "http2", "charset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sha2 = "0.10"
+sha2 = "0.11"
 subtle = "2"
 tempfile = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "process", "io-util", "net", "signal", "sync", "time", "fs"] }
-toml = "0.8"
+toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
