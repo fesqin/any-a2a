@@ -467,15 +467,25 @@ mod tests {
 
     #[tokio::test]
     async fn runs_command_with_stdin_and_env() {
-        let mut spec = shell("cat; echo $ANY_A2A_TEST_ENV");
-        spec.stdin = Some("hello".to_owned());
+        let mut spec = shell(if cfg!(windows) {
+            "findstr /R \".*\" & echo %ANY_A2A_TEST_ENV%"
+        } else {
+            "cat; echo $ANY_A2A_TEST_ENV"
+        });
+        spec.stdin = Some("hello\n".to_owned());
         spec.env = vec![("ANY_A2A_TEST_ENV".to_owned(), "world".to_owned())];
         let cancel = CancelHandle::new();
         let out = run_command(&spec, Duration::from_secs(10), 10.0, &[], &cancel)
             .await
             .unwrap();
-        assert_eq!(out.stdout.trim(), "helloworld");
         assert_eq!(out.status, Some(0));
+        let lines: Vec<&str> = out
+            .stdout
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        assert_eq!(lines, vec!["hello", "world"]);
     }
 
     #[tokio::test]

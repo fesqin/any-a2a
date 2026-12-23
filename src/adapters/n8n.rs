@@ -238,8 +238,9 @@ impl N8nAdapter {
                     return decode_body(&body, &content_type, &req_id);
                 }
                 Err(err) => {
-                    if err.is_connect() || err.is_timeout() {
-                        if err.is_connect() && attempt < self.max_retries {
+                    let is_connect = err.is_connect() || is_connection_refused(&err);
+                    if is_connect || err.is_timeout() {
+                        if is_connect && attempt < self.max_retries {
                             self.sleep_backoff(attempt).await;
                             attempt += 1;
                             continue;
@@ -252,7 +253,7 @@ impl N8nAdapter {
                             attempt += 1;
                             continue;
                         }
-                        if err.is_connect() {
+                        if is_connect {
                             return Err(AgentError::internal(format!(
                                 "n8n upstream unavailable/timeout after retries (req_id={req_id}): {err}"
                             )));
@@ -402,6 +403,25 @@ fn raise_if_workflow_error(output: &Value) -> Result<(), AgentError> {
         )));
     }
     Ok(())
+}
+
+fn is_connection_refused(err: &reqwest::Error) -> bool {
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(current) = source {
+        if let Some(io_err) = current.downcast_ref::<std::io::Error>() {
+            if io_err.kind() == std::io::ErrorKind::ConnectionRefused {
+                return true;
+            }
+            if let Some(code) = io_err.raw_os_error() {
+                // WSAECONNREFUSED on Windows, ECONNREFUSED on Unix.
+                if matches!(code, 10061 | 111) {
+                    return true;
+                }
+            }
+        }
+        source = current.source();
+    }
+    false
 }
 
 fn decode_body(body: &[u8], content_type: &str, req_id: &str) -> Result<Value, AgentError> {

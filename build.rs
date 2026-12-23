@@ -19,7 +19,8 @@ fn main() {
         .current_dir(root)
         .status();
 
-    if !status.is_ok_and(|status| status.success()) {
-        println!("cargo:warning=failed to set core.hooksPath to .githooks");
-    }
+    // Best-effort: containers and cross-compilation images may have a .git
+    // directory without a writable local config. Warnings are denied by
+    // [build] warnings = "deny", so do not emit one here.
+    let _ = status;
 }
