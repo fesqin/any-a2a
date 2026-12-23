@@ -468,7 +468,7 @@ mod tests {
     #[tokio::test]
     async fn runs_command_with_stdin_and_env() {
         let mut spec = shell(if cfg!(windows) {
-            "findstr /R \".*\" & echo %ANY_A2A_TEST_ENV%"
+            "more & echo %ANY_A2A_TEST_ENV%"
         } else {
             "cat; echo $ANY_A2A_TEST_ENV"
         });

@@ -259,8 +259,9 @@ impl N8nAdapter {
                             )));
                         }
                         return Err(AgentError::internal(format!(
-                            "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}",
-                            attempt + 1
+                            "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}{}",
+                            attempt + 1,
+                            diagnostics(&err)
                         )));
                     }
                     if self.retry_on_server_error && attempt < self.max_retries {
@@ -269,8 +270,9 @@ impl N8nAdapter {
                         continue;
                     }
                     return Err(AgentError::internal(format!(
-                        "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}",
-                        attempt + 1
+                        "n8n upstream timeout or connection error (req_id={req_id}, attempts={}): {err}{}",
+                        attempt + 1,
+                        diagnostics(&err)
                     )));
                 }
             }
@@ -403,6 +405,17 @@ fn raise_if_workflow_error(output: &Value) -> Result<(), AgentError> {
         )));
     }
     Ok(())
+}
+
+// TEMPORARY DIAGNOSTIC: removed once the Windows source chain is known.
+fn diagnostics(err: &reqwest::Error) -> String {
+    let mut out = format!(" [debug={err:?}]");
+    let mut source: Option<&(dyn std::error::Error + 'static)> = Some(err);
+    while let Some(current) = source {
+        out.push_str(&format!(" [source={current}]"));
+        source = current.source();
+    }
+    out
 }
 
 fn is_connection_refused(err: &reqwest::Error) -> bool {

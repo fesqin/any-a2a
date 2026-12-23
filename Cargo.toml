@@ -42,6 +42,7 @@ a2a-protocol-client = { version = "0.16.0", default-features = false, features =
 
 [lints.rust]
 unsafe_code = "forbid"
+linker_messages = "allow"
 
 [profile.release]
 strip = true
