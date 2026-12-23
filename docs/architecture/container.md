@@ -1,39 +1,45 @@
 # C4 Level 2: Container
 
-The runnable, buildable, and deployable units inside `any-a2a`. A "container" in C4 terms is anything that executes, is built, or is deployed: the binary, the library crate, the tool binaries, the CI pipelines, and the static architecture site.
+The runnable, buildable, and deployable units inside `any-a2a`.
 
 ```mermaid
 C4Container
     title Container diagram for any-a2a
 
-    Person(contributor, "Contributor", "Runs just recipes locally")
+    Person(operator, "Operator", "Runs just recipes or the binary")
+    Person(client, "A2A client", "Calls the server over HTTP")
 
     Container_Boundary(repo, "any-a2a") {
-        Container(cmd, "src/main.rs", "Rust binary", "Entry point; wiring only, calls the library")
-        Container(internal, "src/lib.rs", "Rust library", "Reusable greeting logic in src/greet.rs")
-        Container(justfile, "justfile", "just", "Build, test, lint, coverage, vuln, and pre-commit recipes")
-        Container(toolbin, "bin/", "Rust and static binaries", "Built binary plus pinned cargo-audit, cargo-llvm-cov, and hadolint, git-ignored")
-        Container(dockerfile, "Dockerfile", "Container image", "Multi-stage build producing a distroless non-root image")
-        Container(pagesworkflow, ".github/workflows/pages.yaml", "GitHub Actions workflow", "Renders Mermaid C4 sources to static HTML/SVG and deploys _site on workflow_dispatch")
+        Container(cmd, "src/main.rs", "Rust binary", "Entry point; calls any_a2a::cli::run")
+        Container(lib, "src/lib.rs", "Rust library", "CLI, config, server, executor, adapters, image policy, task store")
+        Container(server, "src/server.rs", "HTTP server", "Agent Card routes, JSON-RPC and HTTP+JSON dispatch, bearer auth, push")
+        Container(adapters, "src/adapters", "Adapter modules", "Subprocess and HTTP backends behind the Agent trait")
+        Container(store, "src/task_store.rs", "In-memory store", "Keeps the 1000 newest finished tasks")
+        Container(justfile, "justfile", "just", "Build, test, lint, coverage, vuln, pre-commit")
+        Container(dockerfile, "Dockerfile", "Container image", "Multi-stage build, distroless non-root runtime")
+        Container(pagesworkflow, ".github/workflows/pages.yaml", "GitHub Actions", "Renders C4 Mermaid sources to GitHub Pages")
     }
 
-    System_Ext(actions, "GitHub Actions", "CI: lint, dockerlint, test, vuln, coverage, and CodeQL jobs")
-    System_Ext(pages, "GitHub Pages", "Hosts the rendered architecture diagrams")
+    System_Ext(agent_cli, "Agent CLIs", "claude, codex, agy, pi, omp, openclaw, dsh")
+    System_Ext(http_service, "HTTP services", "n8n, Ollama")
+    System_Ext(actions, "GitHub Actions", "CI: lint, test, coverage, vuln, dockerlint, cross builds")
 
-    Rel(contributor, justfile, "Runs recipes")
-    Rel(justfile, cmd, "Builds via just build")
-    Rel(justfile, internal, "Tests via just test and just coverage-check")
-    Rel(justfile, toolbin, "Installs and invokes pinned tools")
-    Rel(cmd, internal, "Calls greet")
-    Rel(actions, justfile, "Runs just recipes on push and pull request")
-    Rel(actions, pagesworkflow, "Runs on workflow_dispatch")
-    Rel(pagesworkflow, pages, "Renders and deploys _site to")
-    Rel(dockerfile, cmd, "Builds and packages the binary")
-    Rel(justfile, dockerfile, "Lints via just dockerlint and builds via docker compose")
+    Rel(operator, cmd, "Runs")
+    Rel(operator, justfile, "Runs recipes")
+    Rel(client, server, "HTTP requests")
+    Rel(cmd, lib, "Calls cli::run")
+    Rel(server, lib, "Uses executor and card modules")
+    Rel(server, store, "Reads and writes tasks")
+    Rel(lib, adapters, "Builds the configured adapter")
+    Rel(adapters, agent_cli, "Spawns process groups")
+    Rel(adapters, http_service, "HTTP POST")
+    Rel(justfile, cmd, "Builds and tests")
+    Rel(actions, justfile, "Runs just recipes")
+    Rel(pagesworkflow, pagesworkflow, "Deploys rendered site")
+    Rel(dockerfile, cmd, "Packages the binary")
 ```
 
 ## Notes
 
-- `bin/` is a container because it holds executables, but it is git-ignored and MUST NOT be committed.
-- `src/lib.rs` (with `src/greet.rs`) holds reusable logic; `src/main.rs` MUST stay wiring-only.
-- `.github/workflows/pages.yaml` is manual (`workflow_dispatch`) and renders `docs/architecture` Mermaid sources into a static HTML/SVG site deployed to GitHub Pages; repositories created from this template MUST enable Pages with Source set to GitHub Actions before the first run.
+- `src/main.rs` stays wiring-only; reusable logic lives in `src/lib.rs` and its modules.
+- The binary links `a2a-protocol-server`, `a2a-protocol-types`, `tokio`, `clap`, `serde`, `toml`, `reqwest` (rustls), and `command-group`.

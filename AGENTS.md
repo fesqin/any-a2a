@@ -5,7 +5,7 @@ Mandatory rules for contributors and agents.
 ## Implementation
 
 1. Follow the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/) and every idiom in the [Rust patterns idioms](https://rust-unofficial.github.io/patterns/idioms/): borrowed arguments (`&str`, `&[T]`, `&T` over `&String`, `&Vec<T>`, `&Box<T>`), `format!` for string building, `new`/`Default` constructors, `Drop`, `mem::take`/`replace`, `Option` iteration, closure variable rebinding, `#[non_exhaustive]`/private fields, returning consumed arguments on error, easy initialization, temporary mutability, on-stack dynamic dispatch, and collections as smart pointers.
-2. `src/main.rs` is wiring only; reusable logic lives in `src/lib.rs` and its modules (`src/greet.rs`). Use `pub(crate)` for internal items.
+2. `src/main.rs` is wiring only; reusable logic lives in `src/lib.rs` and its modules (`cli.rs`, `config.rs`, `server.rs`, `executor.rs`, `adapters/`). Use `pub(crate)` for internal items.
 3. Keep it simple (KISS): choose the smallest design that works; prefer the standard library, add dependencies only when justified, and commit `Cargo.lock` changes with code. No speculative code, unrequested features, placeholder traits, options, or logging/metrics/tracing abstraction layers.
 4. Every change passes `just pre-commit` before merge.
 

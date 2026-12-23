@@ -14,3 +14,4 @@ FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /any-a2a /usr/local/bin/any-a2a
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/any-a2a"]
+CMD ["serve", "--config", "/etc/any-a2a/config.toml"]

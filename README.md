@@ -1,40 +1,208 @@
 # any-a2a
 
-Rust repository template with a `justfile`, linting, security scanning, and GitHub Actions CI. It mirrors the behavior of [festum/go-repo](https://github.com/festum/go-repo) in idiomatic Rust.
+Expose local coding agents and HTTP services as [A2A 1.0](https://a2a-protocol.org/) servers. `any-a2a` is a Rust rewrite of [hybroai/a2a-adapter](https://github.com/hybroai/a2a-adapter) v0.4.9: it serves an Agent Card, JSON-RPC 2.0 and HTTP+JSON (REST) bindings, streaming over SSE, bearer auth, push notifications, image input and task lifecycle semantics from one binary.
 
 ## Requirements
 
 - Rust 1.100.1 or newer, pinned in `.rust-toolchain.toml`
-- `just` 1.60.0 or newer
+- `just` 1.60.0 or newer (for the development recipes)
 
 Dev tools (`cargo-audit` v0.23.0, `cargo-llvm-cov` v0.9.4, `hadolint` v2.17.0) are installed under `bin/` on demand and all together by `just tools`. Every version is pinned in the `justfile`. `bin/` is git-ignored, so no global install is required.
 
-## Layout
+## Install and build
 
-Highlights of the tree, not an exhaustive listing; `just --list` lists every recipe.
+```sh
+cargo build --release --bin any-a2a      # target/release/any-a2a
+just build                               # also copies to bin/any-a2a
+```
+
+Pure-Rust dependencies only: no OpenSSL, no native-tls, no platform C libraries.
+
+### Raspberry Pi (aarch64 / armv7, gnu or musl)
+
+```sh
+# Native build on the Pi (Rust via rustup or your distro package):
+cargo build --release --bin any-a2a
+
+# Cross-compile from a workstation with cross (Docker required):
+cargo install cross --locked
+cross build --release --locked --target aarch64-unknown-linux-musl --bin any-a2a
+cross build --release --locked --target armv7-unknown-linux-gnueabihf --bin any-a2a
+```
+
+CI runs the two `cross` builds above on every push and pull request.
+
+### Termux (Android aarch64)
+
+```sh
+pkg install rust clap openssl-tool # rust and clap are enough; no OpenSSL is required
+cargo build --release --locked --bin any-a2a
+./target/release/any-a2a --help
+```
+
+`any-a2a` uses `rustls` with bundled roots, so no system TLS library is needed. Process-group handling uses POSIX process groups, which Termux supports.
+
+### Docker
+
+```sh
+docker build -t any-a2a .
+docker compose up
+```
+
+The image is a multi-stage build ending in a distroless non-root runtime.
+
+## Quick start
+
+Serve a generic command (prompt on stdin, stdout is the reply):
+
+```sh
+cat > any-a2a.toml <<'TOML'
+[server]
+host = "127.0.0.1"
+port = 9000
+auth_token_env = "A2A_AUTH_TOKEN"
+
+[agent]
+name = "Echo"
+description = "Echoes the prompt"
+working_dir = "."
+
+[adapter]
+type = "command"
+executable = "cat"
+TOML
+
+export A2A_AUTH_TOKEN=change-me
+any-a2a serve --config any-a2a.toml
+```
+
+Or serve a coding-agent CLI directly (native agent flags go after `--`):
+
+```sh
+any-a2a claude --cwd . --port 9010
+any-a2a codex  --cwd . --port 9011 -- --model gpt-5
+any-a2a omp    --cwd . --port 9012 --model provider/model --approval-mode write
+any-a2a pi     --cwd . --port 9013 --session-id my-session
+any-a2a openclaw --cwd . --port 9014 --thinking low
+any-a2a dsh    --cwd . --port 9015
+```
+
+Discovery:
+
+```sh
+curl -s http://127.0.0.1:9000/.well-known/agent-card.json
+curl -s http://127.0.0.1:9000/.well-known/agent.json
+```
+
+JSON-RPC request (A2A 1.0 method names):
+
+```sh
+curl -s -X POST http://127.0.0.1:9000/ \
+  -H 'Content-Type: application/json' \
+  -H 'A2A-Version: 1.0' \
+  -H 'Authorization: Bearer change-me' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"SendMessage","params":{"message":{"role":"ROLE_USER","messageId":"m1","parts":[{"text":"hello"}]}}}'
+```
+
+Supported JSON-RPC methods: `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`, `CreateTaskPushNotificationConfig`, `GetTaskPushNotificationConfig`, `ListTaskPushNotificationConfigs`, `DeleteTaskPushNotificationConfig`, `GetExtendedAgentCard`. The HTTP+JSON binding (`POST /message:send`, `POST /message:stream`, `GET /tasks`, `GET /tasks/{id}`, `POST /tasks/{id}:cancel`, `GET|POST /tasks/{id}:subscribe`, push config routes, `GET /extendedAgentCard`) is served on the same port.
+
+`A2A-Version: 1.0` (or the `A2A-Version` query parameter) is required on data-plane requests unless the server is configured otherwise; the public agent card needs no version header or token.
+
+## CLI reference
+
+Every agent subcommand accepts:
+
+| Option | Description |
+| --- | --- |
+| `--cwd <DIR>` | Working directory for the agent (default `.`) |
+| `--host <HOST>` | Bind host (default `127.0.0.1`) |
+| `--port <PORT>` | Bind port, 1..65535 (default `9000`) |
+| `--auth-token <TOKEN>` | Bearer token; overrides `A2A_AUTH_TOKEN` |
+| `--push-notifications` / `--no-push-notifications` | Enable push notification support (default off) |
+| `--allow-private-push-urls` / `--no-allow-private-push-urls` | Allow private webhook URLs (default off) |
+| `--expose-error-details` | Include internal error details in client messages |
+| `--timeout <SECONDS>` | Per-run timeout (default `600`) |
+| `--name <NAME>`, `--description <TEXT>` | Agent Card identity; defaults are `<Product> (<folder>)` and `<Product> agent working in <folder>` |
+| `--skill <JSON>` | Repeatable skill object with `id`, `name`, `description`, `tags`, optional `examples` |
+| `--log-level <LEVEL>` | Server log level (default `warning`) |
+| `-q/--quiet`, `-v/--verbose`, `--debug` | Terminal activity verbosity |
+| `--executable <PATH>` | Agent CLI executable |
+
+Agent-specific options: `pi` (`--session-id`, `--session-dir`), `omp` (`--model`, `--approval-mode`, `--session-dir`), `openclaw` (`--session-id`, `--agent-id`, `--thinking`, `--media-output`), `dsh` (`--profile`, `--provider`, `--model`, `--reasoning-effort`, `--max-tokens`, `--dsh-home`, `--startup-timeout`). Image input (`--image-input`, `--image-mime-type`) is available on `claude`, `codex`, `pi` and `omp`.
+
+Native agent arguments after `--` are validated against each CLI's managed flags (a second `--`, managed options, glued short options for codex/claude/antigravity/openclaw, codex subcommands `resume`/`review`, omp bare subcommands, and any argument for `dsh` are rejected).
+
+`any-a2a serve --config <FILE>` loads a TOML configuration file; CLI flags override file values. See [docs/configuration.md](docs/configuration.md) for the complete schema and example.
+
+## Configuration
+
+See [docs/configuration.md](docs/configuration.md). Unknown fields are rejected, port and timeout ranges are validated, the working directory must exist, and tokens must be printable ASCII.
+
+## Server behavior
+
+- **Agent Card**: `/.well-known/agent-card.json` and legacy `/.well-known/agent.json`, A2A 1.0 shape plus legacy top-level `url`, `preferredTransport`, `protocolVersion`, and always-present `skills`.
+- **Auth**: `Authorization: Bearer <token>` with constant-time comparison; the card stays public. The token is removed from child processes' environment.
+- **Tasks**: in-memory store bounded to the 1000 newest finished tasks; active tasks are never evicted. Cancel kills the running agent's process tree (Unix process group, Windows job object) and emits `canceled` (or `failed` when cancel cannot settle).
+- **Streaming**: SSE events for `SendStreamingMessage` and `SubscribeToTask`.
+- **Push notifications**: off by default; enabled configs reject non-http(s) and private/loopback/link-local/metadata URLs unless `allow_private_push_urls` is set. URLs are checked at config time and at connection time with pinned resolved addresses.
+- **acceptedOutputModes**: exact match, `type/*`, `*/*`, bare `text` means `text/*`, MIME parameters ignored; untyped parts pass only for `*/*` (data without a media type is `application/json`). If every part is filtered the task fails with `The agent's response has no parts in the accepted output modes.`
+- **Error details**: hidden by default (`Agent execution failed (task <id>). Details are in the server log.`); user-facing errors and timeouts are always shown.
+- **Image input**: inline base64 image parts only, MIME allowlist (default png/jpeg/webp/gif), static images only, max 10 images, 3 MiB each, 16 MiB total, 8000 px per side, 16M pixels. Validation is header/trailer based (no full decode). Enabled types are advertised in the Agent Card.
+
+## Adapters
+
+| Type | Backend | Streaming | Images |
+| --- | --- | --- | --- |
+| `claude` | Claude Code CLI (`stream-json`, resume per context, stale-session recovery) | yes | yes |
+| `codex` | `codex exec` JSONL (resume, images, nonblank text rule) | no | yes |
+| `antigravity` | `agy` CLI (`stream-json`, conversations) | yes | no |
+| `pi` | `pi --mode rpc` JSONL (persistent session, abort/cancel, images) | yes | yes |
+| `omp` | `omp --mode rpc` JSONL (persistent session, abort/settle, cost cap, images) | yes | yes |
+| `openclaw` | `openclaw agent --local --json` (thinking, agent id, session, media output) | no | no |
+| `dsh-headless` | `dsh --profile headless` with task on stdin | no | no |
+| `n8n` | webhook HTTP with payload template, retries and output mapping | no | no |
+| `ollama` | HTTP `/api/chat` with NDJSON streaming | yes | no |
+| `command` | Generic subprocess: argv, prompt on stdin, stdout response | no | no |
+
+Rust callers can implement the public `Agent` trait (`invoke`, `stream`, `cancel`) and serve it with `any_a2a::server::serve` / `bind`, analogous to the Python `serve_agent` / `to_a2a`.
+
+### Not ported
+
+- Python in-process framework adapters: LangChain, LangGraph, CrewAI, Hermes Python `AIAgent`, DeepSeek Harness Python SDK and the Python callable adapter. Use `command` for external programs or implement the Rust `Agent` trait.
+- Deprecated v0.1 API (`client.py` / `adapter.py`).
+- n8n `fetch_file_urls` and `encode_files_base64=false` URL-only forwarding: multimodal n8n sends inline image bytes as base64; URL fetching is not performed.
+- pi/omp full extension-UI handling beyond answering blocking prompts as cancelled, and per-adapter startup polling beyond the documented ready/open checks (abort and settle are implemented; grace kill after cancel is time-bounded).
+- A2A v0.3 JSON-RPC method names (`message/send`, `tasks/get`, ...) and v0.3 part/state encodings. The server speaks A2A 1.0; v0.3 clients must migrate. (Legacy top-level card fields `url`/`preferredTransport`/`protocolVersion` are still emitted.)
+
+## Layout
 
 ```txt
 src/main.rs            entry point (wiring only)
-src/lib.rs             library crate root
-src/greet.rs           reusable greeting logic
-tests/greet.rs         integration tests
-build.rs               activates .githooks via core.hooksPath on build/test
-justfile               task recipes: build, test, lint, coverage, vuln, pre-commit
-.github/workflows/     CI, CodeQL, Pages, and Dependabot workflows
-docs/architecture/     C4 diagrams as Mermaid source (rendered by the Pages workflow)
-.githooks/             git hooks, auto-activated by `build.rs` and `just install-pre-commit`
-.cargo/config.toml     Clippy `build.warnings = "deny"`
-Dockerfile             multi-stage build, distroless non-root runtime
-compose.yaml           service definition for the image
-.hadolint.yaml         hadolint severity policy
-.rust-toolchain.toml   pinned Rust toolchain and components
+src/lib.rs             library crate root and public re-exports
+src/cli.rs             clap CLI, config loading, argument validation
+src/config.rs          TOML schema, validation, CLI overrides
+src/server.rs          server bind/serve, card routes, handler wiring
+src/executor.rs        AgentExecutor bridging Agent trait and A2A events
+src/card.rs            Agent Card construction and legacy fields
+src/auth.rs            bearer auth interceptor
+src/push.rs            push URL validation and safe push sender/store
+src/task_store.rs      bounded in-memory task store (1000 finished tasks)
+src/agent.rs           public Agent trait and request/result types
+src/process.rs         process-group subprocess runtime (timeout/cancel/env)
+src/image_input.rs     image input policy and static header validation
+src/output_modes.rs    acceptedOutputModes normalization and filtering
+src/display.rs         terminal activity display and redaction
+src/adapters/          claude, codex, antigravity, pi, omp, openclaw, dsh, n8n, ollama, command
+tests/                 localhost server and adapter integration tests
+docs/architecture/     C4 diagrams as Mermaid source
+docs/configuration.md  configuration reference and complete example
 ```
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `just build` | Build `bin/any-a2a` from `src/main.rs` |
+| `just build` | Build `bin/any-a2a` |
 | `just run` | Run the application |
 | `just test` | Run unit, integration, and doc tests |
 | `just coverage` | Generate a code coverage report |
@@ -45,19 +213,13 @@ compose.yaml           service definition for the image
 | `just vuln` | `cargo audit` |
 | `just dockerlint` | Lint `Dockerfile` with hadolint |
 | `just pre-commit` | Lint, test, coverage floor, and `dockerlint`; what the git hook runs |
-| `just install-pre-commit` | Point `core.hooksPath` at `.githooks` (also done by `build.rs` on build/test) |
 | `just clean` | Remove `bin/` and coverage output |
-| `just --list` | List every recipe |
-
-`just lint` is the single gate: it checks `justfile` formatting with `just --fmt --check`, then runs `cargo fmt --check` and Clippy, with warnings denied by `.cargo/config.toml`. A fresh Cargo build or test activates the pre-commit hook automatically, and the hook runs `just pre-commit`, blocking the commit if any check fails. The `justfile` works with `just` and a POSIX shell (Git Bash or WSL on Windows); CI uses `just` on Ubuntu for lint, coverage, and vulnerability jobs and runs `cargo` directly for the cross-platform build and test matrix.
 
 ## CI
 
-- `.github/workflows/ci.yaml` — on push to `main` and on pull requests: `lint` (`just lint`), `test` (`cargo build` and `cargo test` on Linux, macOS, and Windows, plus `just coverage-check` on Linux), `dockerlint` (hadolint), and `vuln` (`just vuln`). A push to `main` that only touches docs is skipped; pull requests always run so required checks never stall. In-progress runs for the same ref are cancelled.
-- `.github/workflows/codeql.yaml` — CodeQL `security-and-quality` for Rust on push to `main`, weekly, and on demand. Not run per pull request: it is the slowest job and the cheapest signal to defer.
-- `.github/workflows/pages.yaml`: manual (`workflow_dispatch`); renders the `docs/architecture/*.md` Mermaid blocks to static inline SVG with pinned Mermaid, publishes only the rendered `_site/index.html` (no Markdown or viewer JavaScript), and deploys it to GitHub Pages. Enable Pages once with **Settings → Pages → Build and deployment → Source** set to **GitHub Actions**; the site URL is shown on the run in the `github-pages` environment. The rendered page uses no fixed repository path, so the same workflow works for any repository created from this template under a project path or a custom domain.
-- `.github/workflows/dependabot-automerge.yaml`: runs on `pull_request_target` for Dependabot pull requests only, because Dependabot-triggered `pull_request` workflows receive a read-only `GITHUB_TOKEN`. It enables auto-merge with squash so the pull request merges once the required checks pass. The `main` ruleset requires `Lint`, `Dockerfile Lint`, `Test (ubuntu-latest)`, `Test (windows-latest)`, and `Vulnerability Check`; `Test (macos-latest)` still runs in the matrix and can be added to the required list once GitHub-hosted macOS runner availability is reliable.
+- `.github/workflows/ci.yaml` — lint, Dockerfile lint, test matrix (Ubuntu, macOS, Windows with coverage floor on Linux), vulnerability check, and cross-compile checks for `aarch64-unknown-linux-musl` and `armv7-unknown-linux-gnueabihf`.
+- `.github/workflows/codeql.yaml` — CodeQL for Rust.
+- `.github/workflows/pages.yaml` — renders `docs/architecture/*.md` Mermaid diagrams to GitHub Pages.
+- `.github/workflows/dependabot-automerge.yaml` — auto-merges Dependabot pull requests after required checks.
 
-Dependencies are updated by Dependabot (`.github/dependabot.yml`) in three categories, each checked once a week on Monday and capped at one open pull request: `infra` (`docker`), `ci` (`github-actions`), and `code-lib` (`cargo`). Each category groups every dependency it owns into a single pull request, so a weekly run opens at most one bump per category. `rebase-strategy: auto` keeps open Dependabot pull requests rebased when conflicts appear after a target-branch push or when the weekly schedule runs; Dependabot stops auto-rebasing a pull request after 30 days, after which `@dependabot rebase` or `@dependabot recreate` refreshes it. The three categories are staggered one hour apart in UTC (`infra` 04:00, `ci` 05:00, `code-lib` 06:00), so their pull requests never compete for the same checks or review window.
-
-Contributor rules are mandatory and live in [AGENTS.md](AGENTS.md); they include test-driven development and C4 architecture modeling, with the diagrams under `docs/architecture/`.
+Contributor rules live in [AGENTS.md](AGENTS.md).

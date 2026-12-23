@@ -85,6 +85,32 @@ jobs:
           CARGO_LLVM_COV: cargo-llvm-cov
         run: just coverage-check
 
+  cross:
+    name: Cross Build
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [aarch64-unknown-linux-musl, armv7-unknown-linux-gnueabihf]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@v2
+        with:
+          cache: true
+          target: ${{ matrix.target }}
+
+      - name: Install cross
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+
+      - name: Build
+        run: cross build --locked --release --target ${{ matrix.target }} --bin any-a2a
+
   vuln:
     name: Vulnerability Check
     runs-on: ubuntu-latest
