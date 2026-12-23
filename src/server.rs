@@ -6,7 +6,6 @@ use a2a_protocol_server::RequestHandlerBuilder;
 use a2a_protocol_server::dispatch::{CombinedDispatcher, DispatchConfig};
 use a2a_protocol_server::serve::{Dispatcher, Server, shutdown_signal};
 use a2a_protocol_types::agent_card::AgentCard;
-use a2a_protocol_types::error::A2aError;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
@@ -172,21 +171,55 @@ pub async fn bind(
     Ok(running)
 }
 
+fn resolve_skills(
+    config: &ServerConfig,
+    metadata: &crate::agent::AgentMetadata,
+    name: &str,
+    description: &str,
+) -> Vec<SkillConfig> {
+    if !config.skills.is_empty() {
+        return config.skills.clone();
+    }
+    if !metadata.skills.is_empty() {
+        return metadata
+            .skills
+            .iter()
+            .map(|skill| SkillConfig {
+                id: skill.id.clone(),
+                name: skill.name.clone(),
+                description: skill.description.clone(),
+                tags: skill.tags.clone(),
+                examples: skill.examples.clone(),
+            })
+            .collect();
+    }
+    let id = name.to_ascii_lowercase().replace(' ', "-");
+    vec![SkillConfig {
+        id: id.clone(),
+        name: name.to_owned(),
+        description: description.to_owned(),
+        tags: vec![id],
+        examples: Vec::new(),
+    }]
+}
+
 fn card_summary_for(config: &ServerConfig, agent: &Arc<dyn Agent>) -> CardSummary {
     let metadata = agent.metadata();
+    let name = if config.name.is_empty() {
+        metadata.name.clone()
+    } else {
+        config.name.clone()
+    };
+    let description = if config.description.is_empty() {
+        metadata.description.clone()
+    } else {
+        config.description.clone()
+    };
+    let skills = resolve_skills(config, &metadata, &name, &description);
     CardSummary {
-        name: if config.name.is_empty() {
-            metadata.name
-        } else {
-            config.name.clone()
-        },
-        description: if config.description.is_empty() {
-            metadata.description
-        } else {
-            config.description.clone()
-        },
-        skills: config
-            .skills
+        name,
+        description,
+        skills: skills
             .iter()
             .map(|s| format!("{}: {}", s.id, s.name))
             .collect(),
@@ -209,18 +242,7 @@ async fn bind_inner(
     } else {
         config.description.clone()
     };
-    let skills = if config.skills.is_empty() {
-        let skill = SkillConfig {
-            id: name.to_ascii_lowercase().replace(' ', "-"),
-            name: name.clone(),
-            description: description.clone(),
-            tags: vec![name.to_ascii_lowercase().replace(' ', "-")],
-            examples: Vec::new(),
-        };
-        vec![skill]
-    } else {
-        config.skills.clone()
-    };
+    let skills = resolve_skills(config, &metadata, &name, &description);
     let auth_enabled = config.auth_token.is_some();
 
     // Bind first so the card advertises the real port.
@@ -254,10 +276,15 @@ async fn bind_inner(
 
     let executor = AdapterExecutor::new(Arc::clone(&agent), config.expose_error_details);
     let task_store = BoundedTaskStore::new();
+    let executor_timeout = Duration::try_from_secs_f64(config.timeout)
+        .map_err(|_| SetupError(format!("invalid timeout: {}", config.timeout)))?;
+    if executor_timeout.is_zero() {
+        return Err(SetupError("timeout must be greater than zero".to_owned()));
+    }
     let mut builder = RequestHandlerBuilder::new(executor)
         .with_agent_card(agent_card)
         .with_task_store(task_store)
-        .with_executor_timeout(Duration::from_secs_f64(config.timeout.max(1.0)));
+        .with_executor_timeout(executor_timeout);
     if let Some(token) = &config.auth_token {
         builder = builder
             .with_interceptor(auth::bearer_interceptor(token))
@@ -274,8 +301,7 @@ async fn bind_inner(
             .map_err(|e| SetupError(format!("cannot build request handler: {e}")))?,
     );
 
-    let dispatch_config = DispatchConfig::default().accept_missing_version_header();
-    let combined = CombinedDispatcher::with_config(handler, dispatch_config);
+    let combined = CombinedDispatcher::with_config(handler, DispatchConfig::default());
     let dispatcher = CardDispatcher {
         inner: combined,
         card: card_json,
@@ -334,7 +360,3 @@ where
 fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
-
-/// Keep A2aError referenced for future error mapping in tests.
-#[allow(dead_code)]
-fn _error_type(_: A2aError) {}

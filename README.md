@@ -16,7 +16,7 @@ cargo build --release --bin any-a2a      # target/release/any-a2a
 just build                               # also copies to bin/any-a2a
 ```
 
-Pure-Rust dependencies only: no OpenSSL, no native-tls, no platform C libraries.
+No OpenSSL and no native-tls: HTTP and TLS use a pure-Rust stack (`rustls` with bundled `webpki-roots`; `ring` supplies the low-level crypto).
 
 ### Raspberry Pi (aarch64 / armv7, gnu or musl)
 
@@ -35,7 +35,7 @@ CI runs the two `cross` builds above on every push and pull request.
 ### Termux (Android aarch64)
 
 ```sh
-pkg install rust clap openssl-tool # rust and clap are enough; no OpenSSL is required
+pkg install rust clang
 cargo build --release --locked --bin any-a2a
 ./target/release/any-a2a --help
 ```
@@ -106,7 +106,7 @@ curl -s -X POST http://127.0.0.1:9000/ \
 
 Supported JSON-RPC methods: `SendMessage`, `SendStreamingMessage`, `GetTask`, `ListTasks`, `CancelTask`, `SubscribeToTask`, `CreateTaskPushNotificationConfig`, `GetTaskPushNotificationConfig`, `ListTaskPushNotificationConfigs`, `DeleteTaskPushNotificationConfig`, `GetExtendedAgentCard`. The HTTP+JSON binding (`POST /message:send`, `POST /message:stream`, `GET /tasks`, `GET /tasks/{id}`, `POST /tasks/{id}:cancel`, `GET|POST /tasks/{id}:subscribe`, push config routes, `GET /extendedAgentCard`) is served on the same port.
 
-`A2A-Version: 1.0` (or the `A2A-Version` query parameter) is required on data-plane requests unless the server is configured otherwise; the public agent card needs no version header or token.
+`A2A-Version: 1.0` (or the `A2A-Version` query parameter) is required on data-plane requests; a missing or unsupported version is rejected with `VersionNotSupported`. The public agent card needs no version header or token.
 
 ## CLI reference
 

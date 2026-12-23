@@ -3,7 +3,8 @@ use std::time::Duration;
 
 use a2a_protocol_types::message::Part;
 use any_a2a::agent::{
-    Agent, AgentMetadata, AgentResult, BoxFuture, InvokeRequest, StreamChunk, StreamStream,
+    Agent, AgentMetadata, AgentResult, BoxFuture, InvokeRequest, SkillSpec, StreamChunk,
+    StreamStream,
 };
 use any_a2a::error::AgentError;
 use any_a2a::server::{self, ServerConfig};
@@ -14,6 +15,7 @@ struct EchoAgent {
     streaming: bool,
     behavior: EchoBehavior,
     images: bool,
+    skills: Vec<SkillSpec>,
     cancelled: Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -34,12 +36,24 @@ impl EchoAgent {
             streaming,
             behavior,
             images: false,
+            skills: Vec::new(),
             cancelled: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
     }
 
     fn with_images(mut self) -> Self {
         self.images = true;
+        self
+    }
+
+    fn with_skill(mut self, id: &str) -> Self {
+        self.skills.push(SkillSpec {
+            id: id.into(),
+            name: format!("{id} name"),
+            description: format!("{id} description"),
+            tags: vec![id.into()],
+            examples: vec![format!("use {id}")],
+        });
         self
     }
 }
@@ -49,7 +63,7 @@ impl Agent for EchoAgent {
         AgentMetadata {
             name: "Echo".into(),
             description: "Echoes input".into(),
-            skills: vec![],
+            skills: self.skills.clone(),
             input_modes: vec!["text".into(), "image/png".into()],
             output_modes: vec!["text".into()],
             streaming: self.streaming,
@@ -819,5 +833,99 @@ async fn rpc_unknown_method_and_invalid_params_are_errors() {
     )
     .await;
     assert!(body["error"].is_object(), "{body}");
+    running.shutdown().await;
+}
+
+#[tokio::test]
+async fn missing_version_header_is_rejected_on_jsonrpc_and_rest() {
+    let running = start(Arc::new(EchoAgent::new(false, EchoBehavior::Echo)), |_| {}).await;
+    let client = reqwest::Client::new();
+    let resp = client
+        .post(format!("{}/", running.url()))
+        .json(&json!({"jsonrpc": "2.0", "id": 7, "method": "GetTask", "params": {"id": "x"}}))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    let body: Value = resp.json().await.unwrap();
+    assert_eq!(body["id"], 7, "{body}");
+    assert_eq!(body["error"]["code"], -32009, "{body}");
+    assert!(status == 200 || status == 400, "{status}");
+
+    let resp = client
+        .post(format!("{}/message:send", running.url()))
+        .json(&json!({
+            "message": {"role": "ROLE_USER", "messageId": "m-no-version", "parts": [{"text": "hi"}]}
+        }))
+        .send()
+        .await
+        .unwrap();
+    let status = resp.status().as_u16();
+    let text = resp.text().await.unwrap();
+    assert_ne!(status, 200, "{status}: {text}");
+    assert!(text.contains("VERSION_NOT_SUPPORTED"), "{text}");
+    running.shutdown().await;
+}
+
+#[tokio::test]
+async fn metadata_skills_reach_card_when_config_has_none() {
+    let agent = Arc::new(EchoAgent::new(false, EchoBehavior::Echo).with_skill("coding"));
+    let running = start(agent, |_| {}).await;
+    let card: Value = reqwest::Client::new()
+        .get(format!("{}/.well-known/agent-card.json", running.url()))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(card["skills"][0]["id"], "coding");
+    assert_eq!(card["skills"][0]["name"], "coding name");
+    assert_eq!(card["skills"][0]["examples"][0], "use coding");
+    running.shutdown().await;
+
+    let agent = Arc::new(EchoAgent::new(false, EchoBehavior::Echo).with_skill("coding"));
+    let running = start(agent, |c| {
+        c.skills = vec![any_a2a::config::SkillConfig {
+            id: "configured".into(),
+            name: "Configured".into(),
+            description: "From config".into(),
+            tags: vec!["cfg".into()],
+            examples: vec![],
+        }];
+    })
+    .await;
+    let card: Value = reqwest::Client::new()
+        .get(format!("{}/.well-known/agent-card.json", running.url()))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(card["skills"].as_array().unwrap().len(), 1);
+    assert_eq!(card["skills"][0]["id"], "configured");
+    running.shutdown().await;
+}
+
+#[tokio::test]
+async fn sub_second_executor_timeout_is_honored() {
+    let running = start(Arc::new(EchoAgent::new(true, EchoBehavior::Slow)), |c| {
+        c.timeout = 0.05;
+    })
+    .await;
+    let client = reqwest::Client::new();
+    let (_, body) = rpc(
+        &client,
+        &running.url(),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "SendMessage", "params": send_params("slow")}),
+        None,
+    )
+    .await;
+    assert_eq!(task_state(&body["result"]), "TASK_STATE_FAILED", "{body}");
+    let text = body["result"]["task"]["status"]["message"]["parts"][0]["text"]
+        .as_str()
+        .unwrap_or("");
+    assert!(text.contains("executor timed out"), "{text}");
     running.shutdown().await;
 }

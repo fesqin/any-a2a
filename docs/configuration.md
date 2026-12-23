@@ -10,7 +10,7 @@ host = "127.0.0.1"                 # default
 port = 9000                        # 1..65535, default 9000
 timeout = 600.0                    # seconds, > 0, default 600
 auth_token_env = "A2A_AUTH_TOKEN"  # env var read first (default A2A_AUTH_TOKEN)
-auth_token = ""                    # fallback token; printable ASCII, no surrounding spaces
+auth_token = ""                    # fallback token; empty means unset
 push_notifications = false         # default false
 allow_private_push_urls = false    # default false
 expose_error_details = false       # default false
@@ -44,9 +44,11 @@ image_mime_types = ["image/png", "image/jpeg"]
 ## Precedence
 
 1. CLI flags (`--host`, `--port`, `--timeout`, `--auth-token`, `--cwd`, `--name`, `--description`, `--skill`, verbosity, push options)
-2. Environment: `A2A_AUTH_TOKEN` (or `server.auth_token_env`)
-3. Configuration file
+2. Environment: `A2A_AUTH_TOKEN` (or `server.auth_token_env`); empty or whitespace-only means unset
+3. Configuration file: `server.auth_token`; empty or whitespace-only means unset
 4. Defaults
+
+`--auth-token` must not be empty. Resolved tokens are trimmed and must be printable ASCII (`0x20`..`0x7e`); surrounding whitespace in a flag, environment value, or config value is stripped before validation.
 
 The resolved token (and `A2A_AUTH_TOKEN`) is removed from child processes' environment.
 
@@ -71,7 +73,7 @@ Validation highlights:
 
 - `port` must be 1..65535; `timeout` must be finite and greater than zero.
 - `working_dir` must exist and be a directory.
-- Auth tokens must not be empty, must not have leading/trailing whitespace, and must be printable ASCII.
+- Auth tokens must be printable ASCII. An empty `auth_token` (or empty env value) disables auth; `--auth-token` with an empty value is rejected.
 - `image_mime_types` requires `image_input = true`; the list must be non-empty and contain only `image/png`, `image/jpeg`, `image/webp`, `image/gif`.
 - `args` must not contain `--`.
 - Image-enabled `claude` rejects `--input-format` and `--replay-user-messages`; image-enabled `codex` rejects `--image`, `-i*`, `--remote`, `--remote-auth-token-env` and subcommands `resume`/`review`/`fork`; image-enabled `pi` requires `--no-extensions` or `-ne` and rejects `-e`/`--extension`; image-enabled `omp` requires `--no-extensions` and rejects `-e`, `--extension`, `--trusted-extension`, `--hook`, `--plugin-dir`.

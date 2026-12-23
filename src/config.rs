@@ -488,18 +488,27 @@ pub fn resolve_auth_token(
     config_token: Option<&str>,
     env_name: &str,
 ) -> Result<Option<String>, String> {
-    let from_env = std::env::var(env_name).ok();
-    let raw = flag
-        .map(str::to_owned)
-        .or(from_env)
-        .or_else(|| config_token.map(str::to_owned));
+    let raw = if let Some(flag) = flag {
+        let token = flag.trim();
+        if token.is_empty() {
+            return Err("token must not be empty".to_owned());
+        }
+        Some(token.to_owned())
+    } else {
+        let from_env = std::env::var(env_name)
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        from_env.or_else(|| {
+            config_token
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(str::to_owned)
+        })
+    };
     match raw {
         None => Ok(None),
-        Some(value) => {
-            if value.trim().is_empty() {
-                return Ok(None);
-            }
-            let token = value.trim().to_owned();
+        Some(token) => {
             validate_auth_token(&token)?;
             Ok(Some(token))
         }
@@ -821,6 +830,34 @@ args = ["hi"]
         assert_eq!(server.timeout, 5.0);
         assert_eq!(server.verbosity, Verbosity::Quiet);
         assert_eq!(agent.name, "Override");
+    }
+
+    #[test]
+    fn resolves_auth_token_precedence() {
+        assert_eq!(
+            resolve_auth_token(Some(" flag "), None, "A2A_TEST_NO_SUCH_ENV")
+                .unwrap()
+                .as_deref(),
+            Some("flag")
+        );
+        assert_eq!(
+            resolve_auth_token(None, Some(" cfg "), "A2A_TEST_NO_SUCH_ENV")
+                .unwrap()
+                .as_deref(),
+            Some("cfg")
+        );
+        assert_eq!(
+            resolve_auth_token(None, Some("   "), "A2A_TEST_NO_SUCH_ENV").unwrap(),
+            None
+        );
+        assert_eq!(
+            resolve_auth_token(Some("   "), None, "A2A_TEST_NO_SUCH_ENV").unwrap_err(),
+            "token must not be empty"
+        );
+        assert_eq!(
+            resolve_auth_token(Some("bad\u{7f}"), None, "A2A_TEST_NO_SUCH_ENV").unwrap_err(),
+            "auth_token must be printable ASCII"
+        );
     }
 
     #[test]

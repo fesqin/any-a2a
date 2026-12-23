@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,12 +26,52 @@ use crate::output_modes::{
 pub const NO_ACCEPTED_PARTS: &str =
     "The agent's response has no parts in the accepted output modes.";
 const CANCEL_SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_FINISHED_FLAGS: usize = 1000;
+
+#[derive(Default)]
+struct FinishedFlags {
+    flags: HashMap<String, Arc<AtomicBool>>,
+    order: VecDeque<String>,
+}
+
+impl FinishedFlags {
+    fn get_or_insert(&mut self, task_id: &str) -> Arc<AtomicBool> {
+        if let Some(flag) = self.flags.get(task_id) {
+            return Arc::clone(flag);
+        }
+        let flag = Arc::new(AtomicBool::new(false));
+        self.flags.insert(task_id.to_owned(), Arc::clone(&flag));
+        self.order.push_back(task_id.to_owned());
+        self.prune();
+        flag
+    }
+
+    fn prune(&mut self) {
+        if self.flags.len() <= MAX_FINISHED_FLAGS {
+            return;
+        }
+        let mut retained = VecDeque::with_capacity(self.order.len());
+        while let Some(id) = self.order.pop_front() {
+            if self.flags.len() > MAX_FINISHED_FLAGS
+                && self
+                    .flags
+                    .get(&id)
+                    .is_some_and(|f| f.load(Ordering::SeqCst))
+            {
+                self.flags.remove(&id);
+            } else {
+                retained.push_back(id);
+            }
+        }
+        self.order = retained;
+    }
+}
 
 /// A2A executor bridging the protocol framework to an [`Agent`].
 pub struct AdapterExecutor {
     agent: Arc<dyn Agent>,
     expose_error_details: bool,
-    finished: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    finished: Mutex<FinishedFlags>,
 }
 
 impl AdapterExecutor {
@@ -39,7 +79,7 @@ impl AdapterExecutor {
         Self {
             agent,
             expose_error_details,
-            finished: Mutex::new(HashMap::new()),
+            finished: Mutex::new(FinishedFlags::default()),
         }
     }
 
@@ -52,10 +92,7 @@ impl AdapterExecutor {
     }
 
     async fn finished_flag(&self, task_id: &str) -> Arc<AtomicBool> {
-        let mut map = self.finished.lock().await;
-        map.entry(task_id.to_owned())
-            .or_insert_with(|| Arc::new(AtomicBool::new(false)))
-            .clone()
+        self.finished.lock().await.get_or_insert(task_id)
     }
 }
 
@@ -541,5 +578,26 @@ impl AgentExecutor for AdapterExecutor {
         Box::pin(async move {
             self.agent.close().await;
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finished_flags_are_bounded_and_keep_active_tasks() {
+        let mut flags = FinishedFlags::default();
+        let active = flags.get_or_insert("active");
+        for i in 0..MAX_FINISHED_FLAGS + 5 {
+            let flag = flags.get_or_insert(&format!("done-{i}"));
+            flag.store(true, Ordering::SeqCst);
+        }
+        assert!(flags.flags.len() <= MAX_FINISHED_FLAGS);
+        assert!(flags.flags.contains_key("active"));
+        assert!(!active.load(Ordering::SeqCst));
+        let again = flags.get_or_insert("active");
+        assert!(Arc::ptr_eq(&active, &again));
+        assert_eq!(flags.order.len(), flags.flags.len());
     }
 }
