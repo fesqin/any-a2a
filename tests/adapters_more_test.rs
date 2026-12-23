@@ -15,8 +15,16 @@ fn req(text: &str) -> InvokeRequest {
 }
 
 fn fake_binary(dir: &std::path::Path, name: &str, script: &str) -> String {
-    let path = dir.join(name);
     let body = format!("#!/bin/sh\n{script}");
+    if cfg!(windows) {
+        let sh_path = dir.join(format!("{name}.sh"));
+        std::fs::write(&sh_path, body).unwrap();
+        let cmd_path = dir.join(format!("{name}.cmd"));
+        let cmd = format!("@bash \"%~dp0{name}.sh\" %*\r\n");
+        std::fs::write(&cmd_path, cmd).unwrap();
+        return cmd_path.to_string_lossy().into_owned();
+    }
+    let path = dir.join(name);
     std::fs::write(&path, body).unwrap();
     #[cfg(unix)]
     {
@@ -28,7 +36,7 @@ fn fake_binary(dir: &std::path::Path, name: &str, script: &str) -> String {
 
 fn shell(script: &str) -> (String, Vec<String>) {
     if cfg!(windows) {
-        ("cmd".into(), vec!["/C".into(), script.into()])
+        ("bash".into(), vec!["-c".into(), script.into()])
     } else {
         ("sh".into(), vec!["-c".into(), script.into()])
     }
