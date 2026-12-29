@@ -15,15 +15,23 @@ cargo build --release --bin any-a2a   # or grab a binary from Releases
 
 The Agent Card is served at `/.well-known/agent-card.json`. Adapters: `claude`, `codex`, `antigravity`, `pi`, `omp`, `openclaw`, `dsh`, `n8n`, `ollama`, `command`.
 
-## Minimal demo
+## Example
+
+```toml
+# any-a2a.toml
+[server]
+allowed_hosts = ["agent.example.com"]
+
+[adapter]
+type = "omp"
+```
 
 ```sh
 export A2A_AUTH_TOKEN=change-me
-any-a2a omp --cwd . --host 100.x.y.z --port 9016 --auth-token "$A2A_AUTH_TOKEN"
-tailscale serve --bg --https=8444 http://100.x.y.z:9016
+any-a2a serve --config any-a2a.toml
 ```
 
-Call `https://host.tailnet.ts.net:8444/` with `A2A-Version: 1.0` and `Authorization: Bearer $A2A_AUTH_TOKEN`.
+Point a reverse proxy at `http://127.0.0.1:9000` and call `https://agent.example.com/` with `A2A-Version: 1.0` and `Authorization: Bearer ***
 
 ## Agent install prompt
 

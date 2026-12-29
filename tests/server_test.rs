@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -927,5 +928,73 @@ async fn sub_second_executor_timeout_is_honored() {
         .as_str()
         .unwrap_or("");
     assert!(text.contains("executor timed out"), "{text}");
+    running.shutdown().await;
+}
+
+async fn raw_get(addr: SocketAddr, host: &str, path: &str) -> (u16, String) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let mut stream = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).await.unwrap();
+    let mut resp = String::new();
+    stream.read_to_string(&mut resp).await.unwrap();
+    let status = resp
+        .split_whitespace()
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(0);
+    (status, resp)
+}
+
+#[tokio::test]
+async fn allowed_hosts_accepts_proxy_host_and_keeps_card_url() {
+    let running = start(Arc::new(EchoAgent::new(false, EchoBehavior::Echo)), |c| {
+        c.allowed_hosts = vec!["omp-a2a-dosuper.bombay-city.ts.net".to_owned()];
+    })
+    .await;
+    let (status, resp) = raw_get(
+        running.addr,
+        &format!("127.0.0.1:{}", running.addr.port()),
+        "/.well-known/agent-card.json",
+    )
+    .await;
+    assert_eq!(status, 200, "{resp}");
+    let (_, body) = resp.split_once("\r\n\r\n").unwrap();
+    let card: Value = serde_json::from_str(body).unwrap();
+    let expected = format!("http://localhost:{}/", running.addr.port());
+    assert_eq!(card["url"], expected);
+    let interfaces = card["supportedInterfaces"].as_array().unwrap();
+    assert_eq!(interfaces.len(), 2);
+    for iface in interfaces {
+        assert_eq!(iface["url"], expected);
+    }
+    let (status, _) = raw_get(
+        running.addr,
+        "omp-a2a-dosuper.bombay-city.ts.net",
+        "/.well-known/agent-card.json",
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, _) = raw_get(running.addr, "evil.example", "/.well-known/agent-card.json").await;
+    assert_eq!(status, 403);
+    running.shutdown().await;
+}
+
+#[tokio::test]
+async fn default_allowed_hosts_rejects_other_names() {
+    let running = start(Arc::new(EchoAgent::new(false, EchoBehavior::Echo)), |_| {}).await;
+    let expected = format!("http://localhost:{}/", running.addr.port());
+    let (status, resp) = raw_get(running.addr, "localhost", "/.well-known/agent-card.json").await;
+    assert_eq!(status, 200, "{resp}");
+    let (_, body) = resp.split_once("\r\n\r\n").unwrap();
+    let card: Value = serde_json::from_str(body).unwrap();
+    assert_eq!(card["url"], expected);
+    let (status, _) = raw_get(
+        running.addr,
+        "omp-a2a-dosuper.bombay-city.ts.net",
+        "/.well-known/agent-card.json",
+    )
+    .await;
+    assert_eq!(status, 403);
     running.shutdown().await;
 }

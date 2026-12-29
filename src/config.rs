@@ -37,6 +37,8 @@ pub struct ServerSection {
     pub expose_error_details: Option<bool>,
     pub log_level: Option<String>,
     pub verbosity: Option<String>,
+    #[serde(default)]
+    pub allowed_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -353,6 +355,7 @@ pub struct ServerSettings {
     pub expose_error_details: bool,
     pub log_level: String,
     pub verbosity: Verbosity,
+    pub allowed_hosts: Vec<String>,
 }
 
 /// Validated, resolved agent settings.
@@ -425,6 +428,19 @@ impl Config {
             },
         };
 
+        let mut allowed_hosts = Vec::with_capacity(server.allowed_hosts.len());
+        for raw in &server.allowed_hosts {
+            let host = raw.trim();
+            if host.is_empty() {
+                return Err("server.allowed_hosts must not contain empty hostnames".to_owned());
+            }
+            if host.contains('/') || host.contains(':') || host.chars().any(char::is_whitespace) {
+                return Err(format!(
+                    "server.allowed_hosts entry {raw:?} must be a hostname without scheme, port, or path"
+                ));
+            }
+            allowed_hosts.push(host.to_owned());
+        }
         let server_settings = ServerSettings {
             host,
             port,
@@ -445,6 +461,7 @@ impl Config {
                 .unwrap_or(false),
             log_level,
             verbosity,
+            allowed_hosts,
         };
 
         let cwd_raw = overrides
@@ -1075,5 +1092,46 @@ args = ["hi"]
             validate_adapter_config(&codex.adapter).unwrap_err(),
             "Codex image input manages local image paths and requires local exec."
         );
+    }
+
+    #[test]
+    fn allowed_hosts_parses_and_defaults_empty() {
+        let cfg = Config::from_toml(
+            "[server]\nallowed_hosts = [\"omp-a2a-dosuper.bombay-city.ts.net\", \"  proxy.internal  \"]\n[adapter]\ntype=\"command\"\nexecutable=\"x\"",
+        )
+        .unwrap();
+        let (server, _) = cfg.resolve(&Overrides::default()).unwrap();
+        assert_eq!(
+            server.allowed_hosts,
+            vec![
+                "omp-a2a-dosuper.bombay-city.ts.net".to_owned(),
+                "proxy.internal".to_owned()
+            ]
+        );
+        let cfg = Config::from_toml("[adapter]\ntype=\"command\"\nexecutable=\"x\"").unwrap();
+        let (server, _) = cfg.resolve(&Overrides::default()).unwrap();
+        assert!(server.allowed_hosts.is_empty());
+    }
+
+    #[test]
+    fn allowed_hosts_rejects_invalid() {
+        for bad in [
+            "",
+            "   ",
+            "https://h.example",
+            "h.example:443",
+            "h.example/path",
+            "bad host",
+        ] {
+            let cfg = Config::from_toml(&format!(
+                "[server]\nallowed_hosts = [\"{bad}\"]\n[adapter]\ntype=\"command\"\nexecutable=\"x\""
+            ))
+            .unwrap();
+            let err = cfg.resolve(&Overrides::default()).unwrap_err();
+            assert!(err.contains("server.allowed_hosts"), "{bad:?}: {err}");
+            if bad.trim().is_empty() {
+                assert!(err.contains("must not contain empty hostnames"), "{err}");
+            }
+        }
     }
 }
