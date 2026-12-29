@@ -39,7 +39,7 @@ jobs:
             asset: linux-armv6
           - os: ubuntu-latest
             target: aarch64-linux-android
-            tool: cross
+            tool: ndk
             asset: android-aarch64
           - os: windows-latest
             target: x86_64-pc-windows-msvc
@@ -65,11 +65,31 @@ jobs:
         with:
           tool: cross
 
+      - name: Set up Android SDK
+        if: matrix.tool == 'ndk'
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK
+        if: matrix.tool == 'ndk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "ndk;27.0.12077973"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Install cargo-ndk
+        if: matrix.tool == 'ndk'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
       - name: Build
         shell: bash
         run: |
           if [ "${{ matrix.tool }}" = "cross" ]; then
             cross build --locked --release --target "${{ matrix.target }}" --bin any-a2a
+          elif [ "${{ matrix.tool }}" = "ndk" ]; then
+            cargo ndk -t arm64-v8a build --locked --release --bin any-a2a
           else
             cargo build --locked --release --target "${{ matrix.target }}" --bin any-a2a
           fi
