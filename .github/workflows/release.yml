@@ -43,6 +43,10 @@ jobs:
           cache: false
           target: ${{ matrix.target }}
 
+      - name: Stamp version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: bash .github/scripts/stamp-version.sh
+
       - name: Install cross
         if: matrix.tool == 'cross'
         uses: taiki-e/install-action@v2
@@ -92,6 +96,10 @@ jobs:
         with:
           cache: false
 
+      - name: Stamp version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: bash .github/scripts/stamp-version.sh
+
       - name: Build and package
         shell: bash
         run: |
@@ -125,6 +133,10 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      - name: Stamp version from tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: bash .github/scripts/stamp-version.sh
 
       - name: Verify tag matches Cargo.toml version
         shell: bash
