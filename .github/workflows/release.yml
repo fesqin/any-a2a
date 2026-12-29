@@ -71,7 +71,15 @@ jobs:
         run: |
           set -euo pipefail
           sdk_root="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$sdk_root/cmdline-tools/latest/bin:$PATH"
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            bin_dir="$(ls -d "$sdk_root"/cmdline-tools/*/bin | sort -V | tail -n 1)"
+            export PATH="$bin_dir:$PATH"
+          fi
+          set +o pipefail
           yes | sdkmanager --install "ndk;27.0.12077973" >/dev/null
+          set -o pipefail
+          test -d "$sdk_root/ndk/27.0.12077973"
           echo "ANDROID_NDK_HOME=${sdk_root}/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - name: Install cargo-ndk
