@@ -33,6 +33,10 @@ jobs:
             target: armv7-unknown-linux-gnueabihf
             tool: cross
             asset: linux-armv7
+          - os: ubuntu-latest
+            target: arm-unknown-linux-gnueabihf
+            tool: cross
+            asset: linux-armv6
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             tool: cargo
