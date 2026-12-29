@@ -65,17 +65,14 @@ jobs:
         with:
           tool: cross
 
-      - name: Set up Android SDK
-        if: matrix.tool == 'ndk'
-        uses: android-actions/setup-android@v3
-
       - name: Install Android NDK
         if: matrix.tool == 'ndk'
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "ndk;27.0.12077973"
-          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          sdk_root="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          yes | sdkmanager --install "ndk;27.0.12077973" >/dev/null
+          echo "ANDROID_NDK_HOME=${sdk_root}/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - name: Install cargo-ndk
         if: matrix.tool == 'ndk'
