@@ -24,15 +24,19 @@ jobs:
           - os: ubuntu-latest
             target: x86_64-unknown-linux-musl
             tool: cross
+            asset: linux-x86_64
           - os: ubuntu-latest
             target: aarch64-unknown-linux-musl
             tool: cross
+            asset: linux-aarch64
           - os: ubuntu-latest
             target: armv7-unknown-linux-gnueabihf
             tool: cross
+            asset: linux-armv7
           - os: windows-latest
             target: x86_64-pc-windows-msvc
             tool: cargo
+            asset: windows-x86_64.exe
 
     steps:
       - uses: actions/checkout@v7
@@ -70,18 +74,13 @@ jobs:
           if [ "${{ matrix.target }}" = "x86_64-pc-windows-msvc" ]; then
             binary="any-a2a.exe"
           fi
-          staging="staging"
-          rm -rf "$staging"
-          mkdir -p "$staging"
-          cp "target/${{ matrix.target }}/release/${binary}" "$staging/${binary}"
-          archive="any-a2a-${GITHUB_REF_NAME}-${{ matrix.target }}.tar.gz"
-          tar -C "$staging" -czf "$archive" "${binary}"
+          cp "target/${{ matrix.target }}/release/${binary}" "any-a2a-${GITHUB_REF_NAME}-${{ matrix.asset }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: any-a2a-${{ matrix.target }}
-          path: any-a2a-${{ github.ref_name }}-${{ matrix.target }}.tar.gz
+          path: any-a2a-${{ github.ref_name }}-${{ matrix.asset }}
           if-no-files-found: error
 
   build-macos:
@@ -105,13 +104,11 @@ jobs:
         run: |
           set -euo pipefail
           rustup target add x86_64-apple-darwin aarch64-apple-darwin
-          for target in x86_64-apple-darwin aarch64-apple-darwin; do
+          for spec in x86_64-apple-darwin:macos-x86_64 aarch64-apple-darwin:macos-aarch64; do
+            target="${spec%%:*}"
+            suffix="${spec#*:}"
             cargo build --locked --release --target "${target}" --bin any-a2a
-            staging="staging-${target}"
-            rm -rf "${staging}"
-            mkdir -p "${staging}"
-            cp "target/${target}/release/any-a2a" "${staging}/any-a2a"
-            tar -C "${staging}" -czf "any-a2a-${GITHUB_REF_NAME}-${target}.tar.gz" any-a2a
+            cp "target/${target}/release/any-a2a" "any-a2a-${GITHUB_REF_NAME}-${suffix}"
           done
 
       - name: Upload artifacts
@@ -119,8 +116,8 @@ jobs:
         with:
           name: any-a2a-macos
           path: |
-            any-a2a-${{ github.ref_name }}-x86_64-apple-darwin.tar.gz
-            any-a2a-${{ github.ref_name }}-aarch64-apple-darwin.tar.gz
+            any-a2a-${{ github.ref_name }}-macos-x86_64
+            any-a2a-${{ github.ref_name }}-macos-aarch64
           if-no-files-found: error
 
   release:
@@ -160,7 +157,7 @@ jobs:
         run: |
           set -euo pipefail
           cd dist
-          sha256sum *.tar.gz > SHA256SUMS
+          sha256sum any-a2a-* > SHA256SUMS
 
       - name: Create release
         shell: bash
