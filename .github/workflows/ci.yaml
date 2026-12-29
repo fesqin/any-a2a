@@ -79,7 +79,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [aarch64-unknown-linux-musl, armv7-unknown-linux-gnueabihf]
+        include:
+          - target: aarch64-unknown-linux-musl
+            tool: cross
+          - target: armv7-unknown-linux-gnueabihf
+            tool: cross
+          - target: arm-unknown-linux-gnueabihf
+            tool: cross
+          - target: aarch64-linux-android
+            tool: ndk
 
     steps:
       - uses: actions/checkout@v7
@@ -91,12 +99,42 @@ jobs:
           target: ${{ matrix.target }}
 
       - name: Install cross
+        if: matrix.tool == 'cross'
         uses: taiki-e/install-action@v2
         with:
           tool: cross
 
+      - name: Install Android NDK
+        if: matrix.tool == 'ndk'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export PATH="$sdk_root/cmdline-tools/latest/bin:$PATH"
+          if ! command -v sdkmanager >/dev/null 2>&1; then
+            bin_dir="$(ls -d "$sdk_root"/cmdline-tools/*/bin | sort -V | tail -n 1)"
+            export PATH="$bin_dir:$PATH"
+          fi
+          set +o pipefail
+          yes | sdkmanager --install "ndk;27.0.12077973" >/dev/null
+          set -o pipefail
+          test -d "$sdk_root/ndk/27.0.12077973"
+          echo "ANDROID_NDK_HOME=${sdk_root}/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - name: Install cargo-ndk
+        if: matrix.tool == 'ndk'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
       - name: Build
-        run: cross build --locked --release --target ${{ matrix.target }} --bin any-a2a
+        shell: bash
+        run: |
+          if [ "${{ matrix.tool }}" = "ndk" ]; then
+            cargo ndk -t arm64-v8a build --locked --release --bin any-a2a
+          else
+            cross build --locked --release --target ${{ matrix.target }} --bin any-a2a
+          fi
 
   vuln:
     name: Vulnerability Check
