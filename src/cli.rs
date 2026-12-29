@@ -866,6 +866,7 @@ where
             expose_error_details: None,
             log_level: None,
             verbosity: None,
+            allowed_hosts: Vec::new(),
         },
         agent: AgentSection {
             name: Some(name),
@@ -914,6 +915,7 @@ fn run_with_config(config: &Config, overrides: &Overrides) -> Result<(), CliErro
         description: agent_settings.description,
         skills: agent_settings.skills,
         auth_token_env: server_settings.auth_token_env,
+        allowed_hosts: server_settings.allowed_hosts,
     };
     init_logging(&server_config.log_level);
     let runtime = tokio::runtime::Builder::new_multi_thread()

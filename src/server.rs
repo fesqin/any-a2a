@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use a2a_protocol_server::RequestHandlerBuilder;
 use a2a_protocol_server::dispatch::{CombinedDispatcher, DispatchConfig};
-use a2a_protocol_server::serve::{Dispatcher, Server, shutdown_signal};
+use a2a_protocol_server::serve::{Dispatcher, ServeConfig, Server, shutdown_signal};
 use a2a_protocol_types::agent_card::AgentCard;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
@@ -39,6 +39,7 @@ pub struct ServerConfig {
     pub description: String,
     pub skills: Vec<SkillConfig>,
     pub auth_token_env: String,
+    pub allowed_hosts: Vec<String>,
 }
 
 impl Default for ServerConfig {
@@ -57,6 +58,7 @@ impl Default for ServerConfig {
             description: String::new(),
             skills: Vec::new(),
             auth_token_env: "A2A_AUTH_TOKEN".to_owned(),
+            allowed_hosts: Vec::new(),
         }
     }
 }
@@ -253,6 +255,11 @@ async fn bind_inner(
     let addr = server
         .local_addr()
         .map_err(|e| SetupError(format!("cannot read local address: {e}")))?;
+    let mut serve_config = ServeConfig::default();
+    if addr.ip().is_loopback() && !config.allowed_hosts.is_empty() {
+        serve_config = serve_config.with_allowed_hosts(config.allowed_hosts.clone());
+    }
+    let server = server.with_config(serve_config);
     let card_host = if config.host == "0.0.0.0" || config.host == "127.0.0.1" || config.host == "::"
     {
         format!("localhost:{}", addr.port())

@@ -16,6 +16,7 @@ allow_private_push_urls = false    # default false
 expose_error_details = false       # default false
 log_level = "warning"              # default warning
 verbosity = "normal"               # quiet | normal | verbose | debug
+allowed_hosts = []                 # hostnames accepted in Host header by a loopback bind
 
 [agent]
 name = "Claude Code (my-project)"  # default "<Product> (<folder>)"
@@ -72,6 +73,7 @@ The resolved token (and `A2A_AUTH_TOKEN`) is removed from child processes' envir
 Validation highlights:
 
 - `port` must be 1..65535; `timeout` must be finite and greater than zero.
+- `allowed_hosts` entries are hostnames (no scheme, port, path, or whitespace); when set on a loopback bind (`127.0.0.1`/`::1`/`localhost`), that `Host` header is accepted while other non-local `Host` values still get 403. The agent card URL remains derived from `host`/`port`.
 - `working_dir` must exist and be a directory.
 - Auth tokens must be printable ASCII. An empty `auth_token` (or empty env value) disables auth; `--auth-token` with an empty value is rejected.
 - `image_mime_types` requires `image_input = true`; the list must be non-empty and contain only `image/png`, `image/jpeg`, `image/webp`, `image/gif`.
